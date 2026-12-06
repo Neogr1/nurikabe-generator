@@ -24,7 +24,7 @@ struct Board {
 };
 
 enum class Status { none, unique, multiple, timeout };
-enum class Style { mixed, balanced, fewOnes, noOnes };
+enum class Style { mixed, balanced, fewOnes, noOnes, noSmallClues, noTwoThree, manyLarge, manyThrees, manySmall, wideSea, extremes, edgeClues, openCenter, cornerClues };
 
 struct Proof {
     Status status;

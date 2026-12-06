@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 const run = promisify(execFile)
 const sourceDirectory = fileURLToPath(new URL('../src/', import.meta.url))
 
-export const generationStyles = ['mixed', 'balanced', 'few-ones', 'no-ones']
+export const generationStyles = ['mixed', 'balanced', 'few-ones', 'no-ones', 'no-small-clues', 'no-two-three', 'many-large', 'many-threes', 'many-small', 'wide-sea', 'extremes', 'edge-clues', 'open-center', 'corner-clues']
 
 export function defaultGenerationTimeLimit(size) {
   return size > 20 ? 120_000 : 10_000

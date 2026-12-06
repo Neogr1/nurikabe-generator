@@ -33,7 +33,17 @@ Style parseStyle(std::string_view style) {
     if (style == "balanced") return Style::balanced;
     if (style == "few-ones") return Style::fewOnes;
     if (style == "no-ones") return Style::noOnes;
-    throw std::invalid_argument("Choose mixed, balanced, few-ones, or no-ones");
+    if (style == "no-small-clues") return Style::noSmallClues;
+    if (style == "no-two-three") return Style::noTwoThree;
+    if (style == "many-large") return Style::manyLarge;
+    if (style == "many-threes") return Style::manyThrees;
+    if (style == "many-small") return Style::manySmall;
+    if (style == "wide-sea") return Style::wideSea;
+    if (style == "extremes") return Style::extremes;
+    if (style == "edge-clues") return Style::edgeClues;
+    if (style == "open-center") return Style::openCenter;
+    if (style == "corner-clues") return Style::cornerClues;
+    throw std::invalid_argument("Unknown generation style; use --help for supported styles");
 }
 
 template<class Cell>
@@ -107,6 +117,10 @@ int makePack(int n, int count, int milliseconds, std::uint32_t seed, Style style
 
 int main(int argc, char* argv[]) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--help") {
+            std::cout << "Usage: nurikabe SIZE COUNT TIME_LIMIT_MS SEED [STYLE]\nStyles: mixed balanced few-ones no-ones no-small-clues no-two-three many-large many-threes many-small wide-sea extremes edge-clues open-center corner-clues\n";
+            return 0;
+        }
         if ((argc == 4 || argc == 5) && std::string_view(argv[1]) == "--verify") {
             return verify(parse<int>(argv[2]), parse<int>(argv[3]), argc == 5 ? parse<int>(argv[4]) : -1);
         }

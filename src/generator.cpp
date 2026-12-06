@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 // Original stochastic layouts followed by counterexample-guided clue placement.
 // Every returned grid has an unrestricted uniqueness proof; local windows only
@@ -35,6 +36,18 @@ bool balanced(int n, const Islands& islands, Style style) {
     if (island.size() > 9) return false;
     sizes[island.size()]++;
     if (island.size() == 1) singletons++;
+  }
+  const double area = n * n;
+  switch (style) {
+    case Style::noSmallClues: return sizes[1] + sizes[2] == 0;
+    case Style::noTwoThree: return sizes[2] + sizes[3] == 0;
+    case Style::manyLarge: return sizes[5]+sizes[6]+sizes[7]+sizes[8]+sizes[9] >= count * .40;
+    case Style::manyThrees: return sizes[3] >= count * .55;
+    case Style::manySmall: return sizes[1]+sizes[2] >= count * .55 && sizes[1] <= count * .25;
+    case Style::wideSea: return land <= area * .36 && sizes[1] <= count * .25;
+    case Style::extremes: return sizes[1] >= count*.10 && sizes[7]+sizes[8]+sizes[9] >= count*.15 && sizes[3]+sizes[4]+sizes[5]+sizes[6] <= count*.35;
+    case Style::edgeClues: return true; // Checked after choosing clue positions.
+    default: break;
   }
   if (style == Style::fewOnes || style == Style::noOnes) {
     const double singletonLimit = style == Style::noOnes ? 0 : .10;
@@ -75,13 +88,37 @@ Islands createLayout(const Board& board, Random& random, Deadline deadline, Styl
   const double t = a.n == b.n ? 0 : double(board.size - a.n) / (b.n - a.n);
   auto mix = [t](double x, double y) { return x + (y - x) * t; };
   const bool scarce = style == Style::fewOnes || style == Style::noOnes;
-  const double targetClues = (scarce ? board.area * .14 : mix(a.clues, b.clues)) + (random.unit() - .5) * std::max(2., board.size * .4);
-  const double targetLand = board.area * ((scarce ? .43 : mix(a.land, b.land)) + (random.unit() - .5) * (board.size <= 7 ? .10 : .025));
+  double targetClues = (scarce ? board.area * .14 : mix(a.clues, b.clues)) + (random.unit() - .5) * std::max(2., board.size * .4);
+  double targetLand = board.area * ((scarce ? .43 : mix(a.land, b.land)) + (random.unit() - .5) * (board.size <= 7 ? .10 : .025));
   std::array<double, 10> targets{};
   double weightSum = 0;
   const std::array<double, 9> scarceShares = {style == Style::noOnes ? 0. : .025, .40, .30, .15, .07, .035, .015, .005, 0.};
+  std::array<double, 9> shares = scarceShares;
+  bool concept = true;
+  double density = .43, clueDensity = .14;
+  switch (style) {
+    case Style::noSmallClues: shares={0,0,.90,.08,.02,0,0,0,0}; clueDensity=.15; density=.47; break;
+    case Style::noTwoThree: shares={.48,0,0,.42,.08,.02,0,0,0}; clueDensity=.17; density=.45; break;
+    case Style::manyLarge: shares={.45,.10,0,0,.38,.05,.02,0,0}; clueDensity=.15; density=.46; break;
+    case Style::manyThrees: shares={.04,.15,.70,.07,.02,.01,.01,0,0}; break;
+    case Style::manySmall: shares={.16,.57,.15,.07,.03,.01,.01,0,0}; clueDensity=.18; break;
+    case Style::wideSea: shares={.16,.60,.18,.04,.01,.01,0,0,0}; clueDensity=.15; density=.345; break;
+    case Style::extremes: shares={.24,.56,0,0,0,0,.17,.02,.01}; clueDensity=.16; density=.45; break;
+    case Style::edgeClues: shares={.30,.30,.22,.10,.04,.02,.01,.01,0}; clueDensity=.17; density=.40; break;
+    default: concept=false; break;
+  }
+  if (board.size < 15) {
+    switch (style) {
+      case Style::noSmallClues: shares={0,0,.60,.22,.10,.05,.02,.01,0}; clueDensity=.12; density=.43; break;
+      case Style::noTwoThree: shares={.18,0,0,.45,.20,.10,.04,.02,.01}; clueDensity=.12; density=.43; break;
+      case Style::manyLarge: shares={.12,.20,.08,.10,.25,.13,.07,.04,.01}; clueDensity=.105; density=.43; break;
+      case Style::extremes: shares={.24,.48,.01,.01,.01,.01,.12,.08,.04}; clueDensity=.13; density=.43; break;
+      default: break;
+    }
+  }
+  if (concept) { targetClues=board.area*clueDensity; targetLand=board.area*density; }
   for (int size = 1; size <= 9; size++) {
-    targets[size] = (scarce ? scarceShares[size - 1] : mix(a.shares[size - 1], b.shares[size - 1])) * (.65 + random.unit() * .7);
+    targets[size] = (concept ? shares[size-1] : scarce ? scarceShares[size - 1] : mix(a.shares[size - 1], b.shares[size - 1])) * (.65 + random.unit() * .7);
     weightSum += targets[size];
   }
   for (int size = 1; size <= 9; size++) targets[size] *= targetClues / weightSum;
@@ -92,7 +129,7 @@ Islands createLayout(const Board& board, Random& random, Deadline deadline, Styl
   struct Inspection { double score; int poolCount, excess; };
   auto inspect = [&](Islands* keep) {
     std::array<int, 10> sizes{};
-    int landCount = 0, islandCount = 0, excess = 0;
+    int landCount = 0, islandCount = 0, excess = 0, edgeIslands = 0;
     stamp++;
     if (keep) keep->clear();
     for (int p = 0; p < board.area; p++) {
@@ -108,6 +145,9 @@ Islands createLayout(const Board& board, Random& random, Deadline deadline, Styl
           }
         }
       }
+      bool edge = false;
+      for (int i=0;i<tail;i++) { int cell=queue[i]; if (cell/board.size==0 || cell/board.size==board.size-1 || cell%board.size==0 || cell%board.size==board.size-1) edge=true; }
+      edgeIslands += edge;
       landCount += tail;
       islandCount++;
       if (tail > maxSize) excess += (tail - maxSize) * (tail - maxSize);
@@ -117,6 +157,10 @@ Islands createLayout(const Board& board, Random& random, Deadline deadline, Styl
     double score = excess * 12 + std::pow(landCount - targetLand, 2) * .05
       + std::pow(islandCount - targetClues, 2) * .15;
     for (int size = 1; size <= 9; size++) score += std::pow(sizes[size] - targets[size], 2) / (targets[size] + 1) * 1.4;
+    if (concept) {
+      for (int size=1;size<=9;size++) if (shares[size-1]==0) score += sizes[size]*30;
+      if (style==Style::edgeClues) score += std::pow(std::max(0., islandCount*.40-edgeIslands),2)*6;
+    }
     int pools = 0;
     for (const auto& square : board.pools) {
       if (!(land[square[0]] || land[square[1]] || land[square[2]] || land[square[3]])) pools++;
@@ -366,12 +410,19 @@ bool placeClues(std::vector<int>& positions, const std::vector<std::vector<Move>
 }
 
 struct ClueResult { std::vector<int> grid; int focus = -1; };
-ClueResult tryClues(const Board& board, const Islands& islands, const std::vector<int>& forced, Random& random, Deadline deadline) {
+ClueResult tryClues(const Board& board, const Islands& islands, const std::vector<int>& forced, Random& random, Deadline deadline, Style style) {
   Colors intended(board.area, 0);
   for (const auto& island : islands) for (int cell : island) intended[cell] = 1;
   auto randomPositions = [&]() {
     std::vector<int> positions(islands.size());
     for (int id = 0; id < int(islands.size()); id++) positions[id] = forced[id] < 0 ? islands[id][random.index(islands[id].size())] : forced[id];
+    if (style==Style::edgeClues) {
+      for (int id=0;id<int(islands.size());id++) if (forced[id]<0) {
+        std::vector<int> edges;
+        for (int cell:islands[id]) if (cell/board.size==0 || cell/board.size==board.size-1 || cell%board.size==0 || cell%board.size==board.size-1) edges.push_back(cell);
+        if (!edges.empty()) positions[id]=edges[random.index(edges.size())];
+      }
+    }
     return positions;
   };
   auto positions = randomPositions();
@@ -383,7 +434,9 @@ ClueResult tryClues(const Board& board, const Islands& islands, const std::vecto
     if (!placeClues(positions, alternatives, random, deadline)) break;
     std::string key;
     for (int cell : positions) { key += std::to_string(cell); key += ','; }
-    if (!visited.insert(key).second || !variedSpacing(board, positions)) { positions = randomPositions(); continue; }
+    int edgeCount=0;
+    for (int cell:positions) if(cell/board.size==0 || cell/board.size==board.size-1 || cell%board.size==0 || cell%board.size==board.size-1) edgeCount++;
+    if (!visited.insert(key).second || (style==Style::edgeClues ? edgeCount < positions.size()*.35 : (style <= Style::noOnes && !variedSpacing(board, positions)))) { positions = randomPositions(); continue; }
     std::vector<int> grid(board.area, 0);
     for (int id = 0; id < int(islands.size()); id++) grid[positions[id]] = islands[id].size();
     Proof proof;
@@ -404,7 +457,7 @@ ClueResult tryClues(const Board& board, const Islands& islands, const std::vecto
     // A restricted solve is never accepted as a uniqueness certificate.
     if (!hasCounterexample) proof = analyze(board, grid, limited(deadline, board.size > 20 ? 65 * std::pow(board.size / 20.0, 3) : 65), &intended);
     if (proof.status == Status::unique && proof.solution == intended
-      && (board.size < 15 || proof.initialSea <= board.area * (board.size >= 20 ? .36 : .43))) return {grid, focus};
+      && (style > Style::noOnes || board.size < 15 || proof.initialSea <= board.area * (board.size >= 20 ? .36 : .43))) return {grid, focus};
     if (proof.status == Status::multiple) {
       consecutiveTimeouts = 0;
       std::vector<int> changes;
@@ -420,10 +473,132 @@ ClueResult tryClues(const Board& board, const Islands& islands, const std::vecto
   }
   return {{}, focus};
 }
+
+// Certified irregular starts make rare constraints practical within a short budget.
+// Every returned board has six fresh clue moves into cells that were sea, and
+// every accepted move receives a complete unrestricted uniqueness proof.
+std::vector<int> walkClues(const Board& board, Random& random, Deadline deadline, Style style) {
+  if (board.size != 20) return {};
+  if (style != Style::noSmallClues && style != Style::openCenter && style != Style::extremes) return {};
+  std::vector<int> grid(board.area, 0), positions;
+  if (style == Style::openCenter) {
+    const std::vector<std::pair<int,int>> clues = {
+      {10,3}, {26,2}, {32,2}, {34,2}, {40,2}, {49,3}, {58,3}, {64,1},
+      {74,1}, {77,5}, {81,6}, {86,2}, {92,3}, {108,2}, {110,2}, {115,1},
+      {119,1}, {121,4}, {125,4}, {143,2}, {148,2}, {150,2}, {152,1}, {155,3},
+      {158,2}, {181,2}, {186,1}, {192,3}, {195,3}, {203,3}, {205,1}, {207,3},
+      {217,3}, {221,2}, {235,4}, {243,2}, {245,2}, {248,2}, {251,2}, {254,1},
+      {259,1}, {282,2}, {287,1}, {290,3}, {292,1}, {297,2}, {304,3}, {315,4},
+      {322,2}, {326,2}, {328,3}, {332,2}, {338,2}, {340,2}, {347,3}, {362,1},
+      {371,2}, {374,3}, {377,2}, {381,1}, {384,3}
+    };
+    std::fill(grid.begin(), grid.end(), 0); positions.clear();
+    for (auto [cell, value] : clues) { grid[cell] = value; positions.push_back(cell); }
+  }
+  if (style == Style::extremes) {
+    const std::vector<std::pair<int,int>> clues = {
+      {3,1}, {6,2}, {8,7}, {22,2}, {32,7}, {51,2}, {54,1}, {56,1},
+      {58,2}, {73,1}, {75,2}, {77,1}, {79,1}, {84,8}, {87,2}, {90,3},
+      {101,2}, {113,1}, {116,2}, {118,1}, {122,2}, {126,2}, {128,1}, {134,2},
+      {139,1}, {140,1}, {149,1}, {152,3}, {157,1}, {161,1}, {163,1}, {165,2},
+      {175,1}, {186,9}, {191,7}, {197,1}, {199,2}, {201,2}, {203,2}, {210,1},
+      {215,2}, {225,1}, {234,1}, {241,2}, {246,7}, {255,7}, {264,2}, {271,2},
+      {274,5}, {279,2}, {283,1}, {288,7}, {295,2}, {301,2}, {322,2}, {324,1},
+      {340,1}, {345,7}, {350,2}, {361,1}, {369,2}, {391,6}, {397,7}, {399,2}
+    };
+    std::fill(grid.begin(), grid.end(), 0); positions.clear();
+    for (auto [cell, value] : clues) { grid[cell] = value; positions.push_back(cell); }
+  }
+  if (style == Style::noSmallClues) {
+    const std::vector<std::pair<int,int>> clues = {
+      {2,3}, {4,3}, {8,4}, {14,4}, {18,3}, {27,5}, {33,3}, {43,4},
+      {55,3}, {61,3}, {77,3}, {86,3}, {90,3}, {92,3}, {101,3}, {105,3},
+      {114,3}, {123,3}, {129,3}, {137,3}, {160,3}, {162,3}, {164,3}, {170,3},
+      {176,3}, {188,3}, {198,3}, {211,3}, {215,3}, {224,3}, {232,3}, {246,3},
+      {256,3}, {262,3}, {268,3}, {272,4}, {278,3}, {283,3}, {291,3}, {301,3},
+      {314,4}, {324,3}, {328,3}, {342,3}, {350,3}, {352,3}, {358,3}, {375,3},
+      {385,3}, {387,4}
+    };
+    std::fill(grid.begin(), grid.end(), 0); positions.clear();
+    for (auto [cell, value] : clues) { grid[cell] = value; positions.push_back(cell); }
+  }
+  auto proof = analyze(board, grid, limited(deadline, 100));
+  if (proof.status != Status::unique) return {};
+  Colors solution = proof.solution;
+  auto shapeScore = [&](const Colors& colors) {
+    std::vector<bool> seen(board.area, false);
+    int bent = 0;
+    for (int start = 0; start < board.area; start++) if (colors[start] && !seen[start]) {
+      std::vector<int> cells{start}; seen[start] = true;
+      bool sameRow = true, sameColumn = true;
+      for (size_t head = 0; head < cells.size(); head++) {
+        const int cell = cells[head];
+        sameRow &= cell / board.size == start / board.size;
+        sameColumn &= cell % board.size == start % board.size;
+        for (int next : board.neighbors[cell]) if (colors[next] && !seen[next]) {
+          seen[next] = true; cells.push_back(next);
+        }
+      }
+      bent += !sameRow && !sameColumn;
+    }
+    return bent;
+  };
+  const int minimumScore = style == Style::noSmallClues ? int(std::ceil(positions.size() * .50)) : shapeScore(solution);
+  int score = shapeScore(solution), accepted = 0;
+  for (int trial = 0; trial < 100000 && !expired(deadline); trial++) {
+    const int id = random.index(positions.size()), from = positions[id];
+    const int y = from / board.size + random.index(7) - 3;
+    const int x = from % board.size + random.index(7) - 3;
+    if (y < 0 || y >= board.size || x < 0 || x >= board.size) continue;
+    const int to = y * board.size + x;
+    if (grid[to] || solution[to] || (style == Style::openCenter && y >= 8 && y <= 11 && x >= 8 && x <= 11)) continue;
+    bool touching = false;
+    for (int next : board.neighbors[to]) if (next != from && grid[next]) touching = true;
+    if (touching) continue;
+    const int oldValue = grid[from];
+    const int value = style == Style::noSmallClues && random.unit() < .50
+      ? std::clamp(oldValue + random.index(5) - 2, 3, 9) : oldValue;
+    grid[from] = 0; grid[to] = value;
+    proof = analyze(board, grid, limited(deadline, 20), &solution);
+    const int nextScore = proof.status == Status::unique ? shapeScore(proof.solution) : -1;
+    if (nextScore < 0 || (nextScore < score && random.unit() > .08)) { grid[to] = 0; grid[from] = oldValue; continue; }
+    score = nextScore; solution = std::move(proof.solution); positions[id] = to; accepted++;
+    if (accepted < 6 || score < minimumScore) continue;
+    std::vector<int> rows(board.size), columns(board.size);
+    for (int cell : positions) { rows[cell / board.size]++; columns[cell % board.size]++; }
+    if (*std::max_element(rows.begin(), rows.end()) <= positions.size() * .18
+      && *std::max_element(columns.begin(), columns.end()) <= positions.size() * .18) return grid;
+  }
+  return {};
+}
 } // namespace
 
 std::vector<int> generate(const Board& board, std::mt19937& engine, Deadline deadline, Style style) {
   Random random{engine};
+  if (style > Style::noOnes) {
+    auto walked = walkClues(board, random, limited(deadline, 8000), style);
+    if (!walked.empty()) return walked;
+  }
+
+  if (style == Style::openCenter || style == Style::cornerClues) {
+    const int width = std::max(1, board.size / 5), start = (board.size - width) / 2;
+    while (!expired(deadline)) {
+      auto grid = generate(board, engine, deadline, Style::wideSea);
+      if (grid.empty()) return {};
+      bool centerEmpty = true;
+      std::array<bool,4> corners{};
+      for (int cell = 0; cell < board.area; cell++) if (grid[cell]) {
+        const int y = cell / board.size, x = cell % board.size;
+        if (y >= start && y < start + width && x >= start && x < start + width) centerEmpty = false;
+        if (y < width && x < width) corners[0] = true;
+        if (y < width && x >= board.size-width) corners[1] = true;
+        if (y >= board.size-width && x < width) corners[2] = true;
+        if (y >= board.size-width && x >= board.size-width) corners[3] = true;
+      }
+      if (style == Style::openCenter ? centerEmpty : std::all_of(corners.begin(),corners.end(),[](bool present){return present;})) return grid;
+    }
+    return {};
+  }
   for (int attempt = 0; attempt < 400 && !expired(deadline); attempt++) {
     const double styleDraw = random.unit();
     const Style selectedStyle = style == Style::mixed
@@ -443,7 +618,7 @@ std::vector<int> generate(const Board& board, std::mt19937& engine, Deadline dea
         local = std::move(next);
       }
       if (!local.conflicts.empty()) break;
-      auto result = tryClues(board, islands, local.forced, random, deadline);
+      auto result = tryClues(board, islands, local.forced, random, deadline, selectedStyle);
       if (!result.grid.empty()) return expired(deadline) ? std::vector<int>{} : result.grid;
       if (result.focus < 0) break;
       Islands edited;

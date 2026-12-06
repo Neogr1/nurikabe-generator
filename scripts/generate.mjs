@@ -18,7 +18,8 @@ const { values } = parseArgs({
 })
 
 if (values.help) {
-  console.log('Usage: npm run generate -- --size 20 [--count 1] [--seed 1234] [--style mixed|balanced|few-ones|no-ones] [--time-limit-ms 10000] [--output ./nurikabe-pack.json]')
+  console.log('Usage: npm run generate -- --size 20 [--count 1] [--seed 1234] [--style STYLE] [--time-limit-ms 10000] [--output ./nurikabe-pack.json]')
+  console.log(`Styles: ${generationStyles.join(', ')}`)
   process.exit(0)
 }
 

@@ -33,6 +33,16 @@ The JSON format stores each clue grid as a flat array in row-major order. Zero m
 | `balanced` | Uses the clue-count and island-size ranges tuned against the registered puzzle sets. |
 | `few-ones` | Limits 1 clues to at most 10% of clues. |
 | `no-ones` | Generates grids without 1 clues. |
+| `no-small-clues` | No 1 or 2 clues. |
+| `no-two-three` | No 2 or 3 clues. |
+| `many-large` | At least 40% of clues are 5–9. |
+| `many-threes` | At least 55% of clues are 3. |
+| `many-small` | At least 55% are 1–2; at most 25% are 1. |
+| `wide-sea` | Clue sum is at most 36% of board area; at most 25% are 1. |
+| `extremes` | At least 10% are 1, at least 15% are 7–9, and at most 35% are 3–6. |
+| `edge-clues` | At least 35% of clue cells are on the outermost row or column. |
+| `open-center` | No clue in the central 4×4 area at 20×20. |
+| `corner-clues` | At least one clue in each 4×4 corner at 20×20. |
 
 The mixed profile selects `balanced`, `few-ones`, and `no-ones` with probabilities 60%, 30%, and 10%. These are attempt weights, not promises about the final number of puzzles in a pack.
 
@@ -61,9 +71,11 @@ Clue positions are then selected inside those islands. If the exact solver finds
 
 The exact solver checks island sizes and boundaries, the connected sea, and every 2×2 square while it searches. For boards above 20×20, small regions with the rest of the intended coloring fixed are used only to find useful counterexamples quickly. They are never used to certify uniqueness: every returned puzzle still receives a full-board search without those fixed cells.
 
+The restrictive 20×20 no-small-clues, open-center, and extremes profiles can start from certified irregular grids and require six proof-checked clue moves before returning a new puzzle. Other concept styles use their histogram/spatial layout checks.
+
 The random number generator is seeded with the value shown in the output. A fixed seed gives a repeatable search order; a tight deadline can still make results depend on machine speed.
 
-On boards 15×15 and larger, the generator also rejects clue layouts with very regular spacing. After finding a unique solution, it checks how many sea cells can already be forced by propagation before branching; larger boards have a limit on that count to avoid overly obvious openings. See [Algorithm notes](docs/algorithm.md) for the search limits and solver behavior.
+For the original balanced and small-clue styles on boards 15×15 and larger, the generator also rejects clue layouts with very regular spacing. After finding a unique solution, it checks how many sea cells can already be forced by propagation before branching; larger boards have a limit on that count to avoid overly obvious openings. See [Algorithm notes](docs/algorithm.md) for the search limits and solver behavior.
 
 ## Tests and benchmark
 
