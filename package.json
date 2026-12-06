@@ -1,0 +1,13 @@
+{
+  "name": "nurikabe-generator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "generate": "node scripts/generate.mjs",
+    "verify": "node scripts/verify.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,4 @@
+/build/
+/node_modules/
+/nurikabe-pack.json
+*.tmp
